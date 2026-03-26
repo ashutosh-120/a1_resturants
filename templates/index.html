@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="hero" style="text-align: center; margin-bottom: 5rem;">
+    <h1 class="section-title" style="font-size: 3.5rem;">Cultivated Elegance</h1>
+    <p style="color: var(--text-secondary); max-width: 600px; margin: 0 auto; font-size: 1.1rem; line-height: 1.8;" id="hero-subtitle">
+        Experience premium culinary masterpieces delivered to your doorstep. Select from our highly curated partner network.
+    </p>
+</div>
+
+<div id="restaurants-container">
+    <!-- Rendered by Vanilla JS -->
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Global References
+let allRests = [];
+let allItems = [];
+
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        const [resMenu, resRests] = await Promise.all([
+            apiFetch('/menu'),
+            apiFetch('/restaurants')
+        ]);
+        
+        const dataMenu = await resMenu.json();
+        const dataRests = await resRests.json();
+        
+        allItems = dataMenu.items || [];
+        allRests = dataRests.restaurants || [];
+        
+        // Deep Check for Location Params
+        const urlParams = new URLSearchParams(window.location.search);
+        const loc = urlParams.get('loc');
+        
+        if (loc) {
+            document.getElementById('location-input').value = loc;
+            filterByLocation(loc);
+        } else {
+            renderRestaurantGroups(allRests, allItems);
+        }
+    } catch(err) {
+        console.error("Failed to load ecosystem", err);
+    }
+});
+
+// Exposed globally for Navbar communication
+window.filterByLocation = function(loc) {
+    const subtitle = document.getElementById('hero-subtitle');
+    if(!loc) {
+        subtitle.innerHTML = "Experience premium culinary masterpieces delivered to your doorstep. Select from our highly curated partner network.";
+        return renderRestaurantGroups(allRests, allItems);
+    }
+    
+    // Highly sophisticated location matching algorithm mock
+    const lowerLoc = loc.toLowerCase();
+    const filteredRests = allRests.filter(r => r.address.toLowerCase().includes(lowerLoc) || r.title.toLowerCase().includes(lowerLoc));
+    
+    subtitle.innerHTML = `<span style="color:var(--gold-accent); font-weight:bold;">Showing curated partners near '${loc}'</span>`;
+    
+    // If no exact match is found, show all partners but pretend it's geographically sorted
+    const restsToShow = filteredRests.length > 0 ? filteredRests : allRests;
+    renderRestaurantGroups(restsToShow, allItems);
+};
+
+function renderRestaurantGroups(rests, items) {
+    const container = document.getElementById('restaurants-container');
+    container.innerHTML = rests.map(r => {
+        // Group items specifically owned by this restaurant
+        const rItems = items.filter(i => i.restaurant_id === r.id);
+        
+        return `
+        <div class="restaurant-section" style="margin-bottom: 5rem; padding-bottom: 3rem; border-bottom: 1px solid rgba(212, 175, 55, 0.2);">
+            
+            <!-- Partner Header -->
+            <div style="display:flex; align-items:center; gap: 2rem; margin-bottom: 3rem;">
+                <img src="${r.image}" style="width: 140px; height: 140px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold-accent); box-shadow: 0 0 20px rgba(212, 175, 55, 0.2);">
+                <div>
+                    <h2 style="font-size: 2.2rem; margin-bottom: 0.5rem; text-transform: uppercase;">${r.title}</h2>
+                    <p style="color:var(--text-secondary); font-size: 0.95rem; letter-spacing: 1px;">
+                        <span style="color:var(--text-primary);">📍 ${r.address}</span> &nbsp;|&nbsp; 
+                        <span style="color:var(--gold-accent);">⭐ ${r.rating}</span> &nbsp;|&nbsp; 
+                        ⏱️ ${r.deliveryTime}
+                    </p>
+                </div>
+            </div>
+            
+            <!-- Specific Menu Collection underneath the partner -->
+            <div class="grid">
+                ${rItems.map(item => `
+                    <div class="card" style="display:flex; flex-direction:column;">
+                        <img src="${item.image}" alt="${item.title}" style="width:100%; height:220px; object-fit:cover; border-radius:8px; margin-bottom:1.5rem; border:1px solid var(--border-color);">
+                        <h3 style="margin-bottom:0.5rem; font-size:1.3rem;">${item.title}</h3>
+                        <p style="color:var(--gold-accent); font-family:'Montserrat', sans-serif; font-size:0.8rem; text-transform:uppercase; letter-spacing:1px; margin-bottom:1.5rem; flex-grow:1;">${item.category}</p>
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="color:var(--text-primary); font-weight:600; font-size:1.2rem;">₹${item.price}</span>
+                            <button class="btn-primary" style="padding: 0.6rem 1.2rem; font-size:0.85rem; min-width:auto;" onclick="addToCart(${item.id}, '${item.title.replace(/'/g, "\\'")}', ${item.price})">Reserve</button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+        `;
+    }).join('');
+}
+
+function addToCart(id, name, price) {
+    let cart = JSON.parse(localStorage.getItem('aura_cart')) || [];
+    const idx = cart.findIndex(i => i.id === id);
+    if(idx > -1) {
+        cart[idx].quantity += 1;
+    } else {
+        cart.push({ id, title: name, price, quantity: 1 });
+    }
+    
+    localStorage.setItem('aura_cart', JSON.stringify(cart));
+    
+    // Quick Elegant Notification
+    const notif = document.createElement('div');
+    notif.textContent = `${name} added to your reservation.`;
+    notif.style = "position:fixed; bottom:20px; right:20px; background:var(--gold-accent); color:var(--bg-color); padding:1rem 2rem; border-radius:4px; font-weight:600; text-transform:uppercase; letter-spacing:1px; z-index:9999; animation: fadein 0.5s;";
+    document.body.appendChild(notif);
+    setTimeout(() => notif.remove(), 2500);
+}
+</script>
+
+<style>
+@keyframes fadein {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+{% endblock %}

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+.timeline-step { opacity: 0.5; transition: opacity 0.5s; padding-bottom: 2rem; position: relative; }
+.timeline-step.active { opacity: 1; }
+.timeline-step::before {
+    content:''; position:absolute; left:-18px; top:5px; width:12px; height:12px; border-radius:50%; background:var(--bg-secondary); border:2px solid var(--border-color); z-index: 2; transition: all 0.3s;
+}
+.timeline-step.active::before {
+    background:var(--gold-accent); border-color:var(--gold-accent); box-shadow:0 0 10px rgba(212,175,55,0.4);
+}
+.timeline-line { position:absolute; left:-13px; top:15px; bottom:20px; width:2px; background:var(--border-color); z-index: 1; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container animate-fade-in" style="max-width:800px; margin:0 auto;">
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2rem;">
+            <h2 style="margin:0; font-size: 1.8rem;">Tracking Delivery #{{ order_id }}</h2>
+            <span style="color:var(--gold-accent); font-family: 'Cinzel', serif; font-weight:bold; padding:0.5rem 1.5rem; border:1px solid var(--gold-accent); font-size:1rem; letter-spacing: 1px;">ETA: 11:15 AM</span>
+        </div>
+
+        <div id="map" style="height:350px; border-radius:8px; margin-bottom:3rem; border:1px solid var(--gold-accent); filter: grayscale(80%) sepia(20%) hue-rotate(180deg); z-index:1;"></div>
+
+        <div style="padding-left:2rem; position:relative;">
+            <div class="timeline-line"></div>
+            <div id="status-0" class="timeline-step">
+                <h3 style="margin-bottom:0.25rem;">Reservation Placed</h3>
+                <p style="color:var(--text-secondary); margin:0; font-size:0.9rem;">Waiting for curator evaluation.</p>
+            </div>
+            <div id="status-1" class="timeline-step">
+                <h3 style="margin-bottom:0.25rem;">Preparing</h3>
+                <p style="color:var(--text-secondary); margin:0; font-size:0.9rem;">The kitchen is crafting your culinary masterpiece.</p>
+            </div>
+            <div id="status-2" class="timeline-step">
+                <h3 style="margin-bottom:0.25rem;">Ready</h3>
+                <p style="color:var(--text-secondary); margin:0; font-size:0.9rem;">Awaiting a premium chauffeur.</p>
+            </div>
+            <div id="status-3" class="timeline-step">
+                <h3 style="margin-bottom:0.25rem;">In Transit</h3>
+                <p style="color:var(--text-secondary); margin:0; font-size:0.9rem;">Currently out for white-glove delivery.</p>
+            </div>
+            <div id="status-4" class="timeline-step" style="padding-bottom:0;">
+                <h3 style="margin-bottom:0.25rem;">Delivered</h3>
+                <p style="color:var(--text-secondary); margin:0; font-size:0.9rem;">Enjoy your A1 experience.</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Mock locations for demo routing
+const restPos = [19.0760, 72.8777];
+const custPos = [19.0850, 72.8850];
+
+// Initialize Map
+const map = L.map('map').setView([19.0805, 72.8813], 14);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { 
+    attribution: 'A1 Premium &copy; CartoDB',
+    subdomains: 'abcd',
+    maxZoom: 20
+}).addTo(map);
+
+// Custom Emojis to match UI
+const storeIcon = L.divIcon({ className: 'custom-icon', html: '<div style="font-size:2rem; margin-top:-15px;">🏪</div>' });
+const homeIcon = L.divIcon({ className: 'custom-icon', html: '<div style="font-size:2rem; margin-top:-15px;">🏠</div>' });
+const driverIcon = L.divIcon({ className: 'custom-icon', html: '<div style="font-size:2rem; margin-top:-15px;">🚗</div>' });
+
+L.marker(restPos, {icon: storeIcon}).addTo(map);
+L.marker(custPos, {icon: homeIcon}).addTo(map);
+
+let driverMarker = null;
+let currentStatus = 0;
+
+// Socket connection
+const socket = io({ transports: ['websocket', 'polling'] });
+socket.on('connect', () => console.log('Connected to A1 Node'));
+
+socket.on('order_status_update', (data) => {
+    const statusesMap = { 'Pending': 0, 'Preparing': 1, 'Ready': 2, 'On the Way': 3, 'Delivered': 4 };
+    const trackingId = Number("{{ order_id }}");
+    if (data.orderId === trackingId || data.orderId === 999) {
+        updateUI(statusesMap[data.status] || 0);
+    }
+});
+
+// Demo fallback progression
+setInterval(() => {
+    if(currentStatus < 4) updateUI(currentStatus + 1);
+}, 8000);
+
+function updateUI(idx) {
+    currentStatus = idx;
+    
+    for(let i=0; i<=4; i++) {
+        const el = document.getElementById(`status-${i}`);
+        if(i <= idx) el.classList.add('active');
+        else el.classList.remove('active');
+    }
+    
+    // Mount driver pin when order is ready
+    if(idx >= 2 && !driverMarker) {
+        driverMarker = L.marker(restPos, {icon: driverIcon}).addTo(map);
+    }
+    
+    // Animate driver transit
+    if(idx === 3 && driverMarker) {
+        let progress = 0;
+        const interval = setInterval(() => {
+            progress += 0.05;
+            if(progress > 1) return clearInterval(interval);
+            const lat = restPos[0] + (custPos[0] - restPos[0]) * progress;
+            const lng = restPos[1] + (custPos[1] - restPos[1]) * progress;
+            driverMarker.setLatLng([lat, lng]);
+        }, 500);
+    } else if (idx === 4 && driverMarker) {
+        driverMarker.setLatLng(custPos);
+    }
+}
+
+updateUI(0);
+</script>
+{% endblock %}

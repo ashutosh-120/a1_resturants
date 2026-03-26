@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container animate-fade-in">
+    <h2 class="section-title">Your Reservation</h2>
+    
+    <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; gap: 3rem;">
+        
+        <div class="card" id="cart-items" style="background: transparent; border: none; padding: 0;">
+            <!-- Vanilla JS renders the cart items here -->
+        </div>
+
+        <div class="card">
+            <h3 style="margin-bottom: 1.5rem; font-size: 1.5rem;">Summary</h3>
+            <div id="summary-details" style="margin-bottom: 2rem; color: var(--text-secondary); line-height: 2;">
+                <!-- Rendered by JS -->
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--border-color); padding-top: 1.5rem; margin-bottom: 2rem;">
+                <span style="text-transform: uppercase; font-size: 0.9rem; letter-spacing: 1px;">Total Investment</span>
+                <h2 id="total-price" style="color: var(--gold-accent); margin: 0; font-size: 2rem;">₹0.00</h2>
+            </div>
+            
+            <button class="btn-solid" style="width:100%; padding: 1.25rem; font-size: 1.1rem;" onclick="placeOrder()">Confirm & Pay</button>
+        </div>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let cart = JSON.parse(localStorage.getItem('aura_cart')) || [];
+
+function renderCart() {
+    const container = document.getElementById('cart-items');
+    const summary = document.getElementById('summary-details');
+    const totalEl = document.getElementById('total-price');
+    
+    if(cart.length === 0) {
+        container.innerHTML = "<div style='text-align:center; padding: 4rem 0; color: var(--text-secondary);'>Your reservation is currently empty.</div>";
+        summary.innerHTML = "";
+        totalEl.textContent = "₹0.00";
+        return;
+    }
+    
+    let total = 0;
+    container.innerHTML = cart.map((item, idx) => {
+        total += item.price * item.quantity;
+        return `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; padding-bottom:1.5rem; border-bottom:1px solid var(--border-color);">
+                <div>
+                    <h4 style="color:var(--text-primary); margin-bottom:0.5rem; font-size:1.2rem;">${item.title}</h4>
+                    <span style="color:var(--text-secondary); font-size:0.95rem;">₹${item.price} x ${item.quantity}</span>
+                </div>
+                <div style="text-align:right;">
+                    <div style="color:var(--gold-accent); font-weight:bold; margin-bottom:0.5rem; font-size:1.1rem;">₹${(item.price * item.quantity).toFixed(2)}</div>
+                    <button onclick="removeItem(${idx})" style="background:none; border:none; color:var(--text-secondary); cursor:pointer; font-family:'Montserrat', sans-serif; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px;">Remove</button>
+                </div>
+            </div>
+        `;
+    }).join('');
+    
+    summary.innerHTML = `
+        <div style="display:flex; justify-content:space-between;"><span>Subtotal</span><span style="color:var(--text-primary)">₹${total.toFixed(2)}</span></div>
+        <div style="display:flex; justify-content:space-between;"><span>White-Glove Delivery</span><span style="color:var(--text-primary)">₹150.00</span></div>
+    `;
+    totalEl.textContent = `₹${(total + 150).toFixed(2)}`;
+}
+
+function removeItem(idx) {
+    cart.splice(idx, 1);
+    localStorage.setItem('aura_cart', JSON.stringify(cart));
+    renderCart();
+}
+
+async function placeOrder() {
+    if(cart.length === 0) return alert("Your reservation is empty.");
+    if(!currentUser || !currentToken) {
+        alert("Please authenticate to secure your reservation.");
+        window.location.href = '/login';
+        return;
+    }
+    
+    const btn = document.querySelector('.btn-solid');
+    btn.textContent = "Processing Payment...";
+    btn.disabled = true;
+    
+    const total = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0) + 150;
+    
+    try {
+        // Wait artificially for the premium loading effect
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        
+        const res = await apiFetch('/checkout', {
+            method: 'POST',
+            body: JSON.stringify({
+                customer: { name: currentUser.name, address: 'Stored Securely' },
+                items: cart,
+                total: total
+            })
+        });
+        
+        if(res.ok) {
+            const data = await res.json();
+            localStorage.removeItem('aura_cart');
+            window.location.href = `/tracking/${data.order_id}`;
+            return;
+        }
+        throw new Error("Transaction declined.");
+    } catch(err) {
+        alert(err.message);
+        btn.textContent = "Confirm & Pay";
+        btn.disabled = false;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', renderCart);
+</script>
+{% endblock %}

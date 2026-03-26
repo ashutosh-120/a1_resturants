@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>A1 Restaurants</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+
+    <nav>
+        <a href="/" class="brand" style="font-size: 1.6rem; letter-spacing: 2px;">A1 RESTAURANTS</a>
+        
+        <!-- Location Search Bar -->
+        <div style="flex-grow: 1; margin: 0 3rem; display: flex; align-items: center; max-width: 500px; background: var(--bg-secondary); padding: 0.8rem 1.5rem; border-radius: 30px; border: 1px solid var(--border-color);">
+            <span style="margin-right: 0.8rem; font-size: 1.2rem;">📍</span>
+            <input type="text" id="location-input" placeholder="Enter delivery location..." style="border: none; background: transparent; margin: 0; padding: 0; width: 100%; color: var(--text-primary); font-size: 0.95rem; font-family: 'Montserrat', sans-serif;" onkeyup="handleLocationSearch(event)">
+        </div>
+
+        <div class="nav-links" id="auth-links">
+            <!-- Injected by app.js -->
+        </div>
+    </nav>
+
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        &copy; 2026 A1 Restaurants. Premium Delivery.
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script>
+    function handleLocationSearch(e) {
+        if(e.key === 'Enter') {
+            const loc = e.target.value;
+            if(window.location.pathname === '/' && window.filterByLocation) {
+                window.filterByLocation(loc);
+            } else if (loc) {
+                window.location.href = `/?loc=${encodeURIComponent(loc)}`;
+            }
+        }
+    }
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

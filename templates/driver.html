@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+
+{% block head %}
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="hero" style="text-align: center; margin-bottom: 4rem;">
+    <h1 class="section-title" style="font-size: 2.5rem;">Chauffeur Interface</h1>
+    <p style="color:var(--text-secondary); text-transform:uppercase; letter-spacing:1px; font-size:0.9rem;">Global Fleet Dispatch</p>
+</div>
+
+<div class="tabs" style="display:flex; justify-content:center; margin-bottom:3rem; gap:1rem;">
+    <button id="tab-available" class="btn-solid" onclick="switchTab('available')">Available Dispatch</button>
+    <button id="tab-active" class="btn-primary" onclick="switchTab('active')">Active Transit</button>
+</div>
+
+<!-- Available View -->
+<div id="view-available">
+    <div class="grid" id="driver-grid">
+        <div style="grid-column: 1 / -1; text-align: center; padding: 4rem; color: var(--text-secondary); border: 1px dashed var(--border-color);">
+            No curations are awaiting pickup presently.
+        </div>
+    </div>
+</div>
+
+<!-- Active View -->
+<div id="view-active" style="display:none; max-width:600px; margin:0 auto;">
+    <div id="active-transit-container">
+        <!-- JS fills this -->
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+if (!currentUser || currentUser.role !== 'Driver') window.location.href = '/login';
+
+const socket = io({ transports: ['websocket', 'polling'] });
+let pool = [];
+let myOrder = null;
+
+socket.on('connect', () => {
+    socket.emit('identify_user', { role: currentUser.role, userId: currentUser.id });
+});
+
+socket.on('order_status_update', (data) => {
+    if (data.status === 'Ready') {
+        const existing = pool.find(o => o.id === data.orderId);
+        if(!existing) {
+            pool.unshift({ id: data.orderId, restaurant: "A1 Certified Kitchen", customerAddress: "Premium Destination", payout: 250, distance: "3.5 km" });
+            if (!myOrder) renderPool();
+        }
+    }
+});
+
+function switchTab(tab) {
+    if(tab === 'available') {
+        document.getElementById('view-available').style.display = 'block';
+        document.getElementById('view-active').style.display = 'none';
+        document.getElementById('tab-available').className = 'btn-solid';
+        document.getElementById('tab-active').className = 'btn-primary';
+    } else {
+        document.getElementById('view-available').style.display = 'none';
+        document.getElementById('view-active').style.display = 'block';
+        document.getElementById('tab-available').className = 'btn-primary';
+        document.getElementById('tab-active').className = 'btn-solid';
+        renderActive();
+    }
+}
+
+function renderPool() {
+    const grid = document.getElementById('driver-grid');
+    if(pool.length === 0) return grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 4rem; color: var(--text-secondary); border: 1px dashed var(--border-color);">No curations are awaiting pickup presently.</div>`;
+    
+    grid.innerHTML = pool.map(job => `
+        <div class="card">
+            <h3 style="margin-bottom:1rem; display:flex; justify-content:space-between;">Order #${job.id} <span style="color:var(--gold-accent);">₹${job.payout}</span></h3>
+            <p style="color:var(--text-secondary); font-size:0.9rem; margin-bottom:0.5rem;">Pick up: <span style="color:var(--text-primary);">${job.restaurant}</span></p>
+            <p style="color:var(--text-secondary); font-size:0.9rem; margin-bottom:1.5rem;">Drop off: <span style="color:var(--text-primary);">${job.customerAddress} (${job.distance})</span></p>
+            <button class="btn-primary" style="width:100%;" onclick="acceptDispatch(${job.id})">Accept Dispatch</button>
+        </div>
+    `).join('');
+}
+
+function acceptDispatch(id) {
+    const job = pool.find(j => j.id === id);
+    if(job) {
+        myOrder = { ...job, status: 'Picking Up' };
+        pool = pool.filter(j => j.id !== id);
+        socket.emit('update_order_status', { orderId: id, status: 'Picking Up' });
+        switchTab('active');
+        renderPool();
+    }
+}
+
+function updateTransit(status) {
+    if(myOrder) {
+        myOrder.status = status;
+        socket.emit('update_order_status', { orderId: myOrder.id, status });
+        renderActive();
+        
+        if (status === 'Delivered') {
+            setTimeout(() => {
+                myOrder = null;
+                switchTab('available');
+            }, 3000);
+        }
+    }
+}
+
+function renderActive() {
+    const activeDiv = document.getElementById('active-transit-container');
+    if(!myOrder) {
+        activeDiv.innerHTML = `<div class="card" style="text-align:center; color:var(--text-secondary); padding:4rem 0;">You have no active transits.</div>`;
+        return;
+    }
+    
+    activeDiv.innerHTML = `
+        <div class="card" style="border: 1px solid var(--gold-accent);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2rem; border-bottom:1px solid var(--border-color); padding-bottom:1rem;">
+                <h2 style="margin:0;">Order #${myOrder.id}</h2>
+                <span style="font-size:0.9rem; text-transform:uppercase; letter-spacing:1px; color:var(--text-secondary);">Current Status: <strong style="color:var(--gold-accent);">${myOrder.status}</strong></span>
+            </div>
+            
+            <div style="margin-bottom:2rem;">
+                <p style="margin-bottom:0.5rem; color:var(--text-secondary);"><strong>From:</strong> ${myOrder.restaurant}</p>
+                <p style="margin-bottom:1.5rem; color:var(--text-secondary);"><strong>To:</strong> ${myOrder.customerAddress}</p>
+                <h3 style="color:var(--gold-accent); text-align:center; padding:1.5rem; border:1px solid var(--border-color); background:rgba(0,0,0,0.5);">Expected Payout: ₹${myOrder.payout}</h3>
+            </div>
+            
+            <div style="display:flex; flex-direction:column; gap:1rem;">
+                ${myOrder.status === 'Picking Up' ? `<button class="btn-primary" style="padding:1rem;" onclick="updateTransit('On the Way')">Confirm Package Secured</button>` : ''}
+                ${myOrder.status === 'On the Way' ? `<button class="btn-solid" style="padding:1rem;" onclick="updateTransit('Delivered')">Confirm Handover (Delivered)</button>` : ''}
+                ${myOrder.status === 'Delivered' ? `<div style="text-align:center; padding:1rem; color:var(--gold-accent); font-weight:bold; letter-spacing:2px; text-transform:uppercase;">Transaction Concluded</div>` : ''}
+            </div>
+        </div>
+    `;
+}
+</script>
+{% endblock %}

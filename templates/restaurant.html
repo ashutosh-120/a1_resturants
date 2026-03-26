@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block head %}
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="hero" style="text-align: center; margin-bottom: 4rem;">
+    <h1 class="section-title" style="font-size: 2.5rem;">Curator Dashboard</h1>
+    <p style="color:var(--text-secondary); text-transform:uppercase; letter-spacing:1px; font-size:0.9rem;">Real-time Kitchen Dispatch Interface</p>
+</div>
+
+<div class="grid" id="orders-grid">
+    <div style="grid-column: 1 / -1; text-align: center; padding: 4rem; color: var(--text-secondary); border: 1px dashed var(--border-color);">
+        Listening the A1 network for incoming reservations...
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+if (!currentUser || currentUser.role !== 'RestaurantOwner') {
+    window.location.href = '/login';
+}
+
+const socket = io({ transports: ['websocket', 'polling'] });
+let orders = [];
+
+socket.on('connect', () => {
+    console.log('Connected to A1 Node');
+    if (currentUser) socket.emit('identify_user', { role: currentUser.role, userId: currentUser.id });
+});
+
+socket.on('new_order', (order) => {
+    orders.unshift(order);
+    renderOrders();
+});
+
+function renderOrders() {
+    const grid = document.getElementById('orders-grid');
+    if(orders.length === 0) return;
+    
+    grid.innerHTML = orders.map(order => `
+        <div class="card" style="border-top: 4px solid var(--gold-accent); display:flex; flex-direction:column;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:1rem;">
+                <h3 style="margin:0;">Order #${order.id}</h3>
+                <span style="color:var(--gold-accent); font-weight:bold; font-size:1.2rem;">₹${order.total.toFixed(2)}</span>
+            </div>
+            
+            <p style="color:var(--text-secondary); margin-bottom:1.5rem; text-transform:uppercase; font-size:0.85rem; letter-spacing:1px;">
+                Patron: <span style="color:var(--text-primary);">${order.customer}</span>
+            </p>
+            
+            <div style="margin-bottom:1.5rem; padding:1.5rem; background:rgba(212, 175, 55, 0.05); border:1px solid rgba(212, 175, 55, 0.1); flex-grow:1;">
+                ${order.items.map(i => `<div style="margin-bottom:0.5rem; display:flex; justify-content:space-between;">
+                    <span style="color:var(--text-secondary);">${i.quantity}x</span> 
+                    <strong>${i.title}</strong>
+                </div>`).join('')}
+            </div>
+            
+            <div style="display:flex; gap:1rem; margin-top:auto;">
+                ${order.status === 'Pending' ? `<button class="btn-primary" style="flex:1" onclick="updateStatus(${order.id}, 'Preparing')">Accept Order</button>` : ''}
+                ${order.status === 'Preparing' ? `<button class="btn-solid" style="flex:1" onclick="updateStatus(${order.id}, 'Ready')">Mark Ready</button>` : ''}
+                ${order.status === 'Ready' || order.status === 'On the Way' || order.status === 'Delivered' ? `<div style="width:100%; text-align:center; padding:1rem; border:1px solid var(--border-color); color:var(--gold-accent); font-weight:bold; letter-spacing:1px; text-transform:uppercase;">${order.status === 'Ready' ? 'Awaiting Chauffeur' : order.status}</div>` : ''}
+            </div>
+        </div>
+    `).join('');
+}
+
+function updateStatus(orderId, status) {
+    const order = orders.find(o => o.id === orderId);
+    if(order) {
+        order.status = status;
+        socket.emit('update_order_status', { orderId, status });
+        renderOrders();
+    }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div style="max-width: 450px; margin: 4rem auto;" class="card">
+    <h2 class="section-title" style="font-size: 2rem;">Enter A1 Restaurants</h2>
+    <p style="text-align: center; color: var(--text-secondary); margin-bottom: 2rem;">Provide your credentials to access the dining portal.</p>
+    
+    <form id="auth-form" onsubmit="handleAuth(event)">
+        <div style="margin-bottom: 1rem;">
+            <label>Designation Role</label>
+            <select id="role">
+                <option value="Customer">Patron (Customer)</option>
+                <option value="RestaurantOwner">Curator (Restaurant)</option>
+                <option value="Driver">Chauffeur (Driver)</option>
+                <option value="Admin">Director (Admin)</option>
+            </select>
+        </div>
+        
+        <div style="margin-bottom: 1rem;">
+            <label>Identity (Name)</label>
+            <input type="text" id="name" placeholder="Johnathan Doe" required>
+        </div>
+        
+        <div style="margin-bottom: 2rem;">
+            <label>Passcode</label>
+            <input type="password" id="password" placeholder="••••••••" required>
+        </div>
+        
+        <button type="submit" class="btn-solid" style="width: 100%; padding: 1rem; font-size: 1.1rem;">Authenticate</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function handleAuth(e) {
+    e.preventDefault();
+    const btn = e.target.querySelector('button');
+    const ogText = btn.textContent;
+    btn.textContent = 'Verifying...';
+    
+    const role = document.getElementById('role').value;
+    const name = document.getElementById('name').value;
+    const password = document.getElementById('password').value;
+    const email = name.replace(/\s+/g, '').toLowerCase() + '@a1.com';
+    
+    try {
+        let res = await fetch(`${API_URL}/login`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ email, password })
+        });
+        
+        if (!res.ok) {
+            // Automatically register if account doesn't exist for seamless testing UX
+            res = await fetch(`${API_URL}/register`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ name, email, password, role })
+            });
+            if (!res.ok) throw new Error("Authentication Failed. Invalid Credentials.");
+        }
+        
+        const data = await res.json();
+        if(data.token) {
+            localStorage.setItem('food_sys_token', data.token);
+            localStorage.setItem('food_sys_user', JSON.stringify(data.user));
+            
+            // Redirect based on role
+            if(role === 'RestaurantOwner') window.location.href = '/restaurant/dashboard';
+            else if(role === 'Driver') window.location.href = '/driver/dashboard';
+            else window.location.href = '/';
+        }
+    } catch (err) {
+        alert(err.message);
+        btn.textContent = ogText;
+    }
+}
+</script>
+{% endblock %}
